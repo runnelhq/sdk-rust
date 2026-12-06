@@ -121,8 +121,8 @@ transforms:
   - id: rows
     type: core.generate-rows
     with:
-      rows: "2000"
-      rowNumberField: n
+      count: "2000"
+      numberField: n
       fields:
         - { name: name, value: Ada }
   - id: greet
