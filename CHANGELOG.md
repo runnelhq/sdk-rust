@@ -9,6 +9,7 @@
   `<name>.plugin.yaml`.
 - Beispiel `examples/hello`: `hello.plugin.yaml` ohne `name`, mit `requires: ">=1.0"`; Workflows und Pipelines der
   Tests ohne `name`.
+- `serde_json` 1.0.157 statt 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659).
 
 ## v0.2.0 (unveröffentlicht)
 
