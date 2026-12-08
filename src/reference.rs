@@ -1,5 +1,5 @@
 //! What a building block returns, when it fails and which limits apply (ADR 0014 of
-//! Runnel, E15b): for `runnel catalog`, the reference on the website and the help in the
+//! Runnel, E15b): for the catalog of the project, the reference on the website and the help in the
 //! editor.
 
 use serde::Serialize;

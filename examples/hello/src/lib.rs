@@ -8,7 +8,7 @@ use runnel_plugin::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Must match version in plugin.yaml (a test checks it).
+/// Must match version in hello.plugin.yaml (a test checks it).
 pub const VERSION: &str = "1.0.0";
 
 #[derive(Deserialize, Config, Default)]

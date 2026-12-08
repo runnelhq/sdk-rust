@@ -1,5 +1,15 @@
 # Änderungen
 
+## v0.3.0 (unveröffentlicht)
+
+- **Dateinamen nach ADR 0032 von Runnel:** Ein Plugin beschreibt die Datei `<name>.plugin.yaml` im Ordner `<name>`;
+  der Name kommt aus dem Dateinamen, das Feld `name` entfällt, `plugin.yaml` erkennt Runnel nicht mehr.
+  `testing::Project::new` nimmt den Namen aus dem Dateinamen und legt `plugins/<name>/<name>.plugin.yaml` an; eine Datei
+  mit anderem Namen ist ein Programmierfehler (`panic` mit Hinweis). **Bruch:** Tests übergeben jetzt den Pfad von
+  `<name>.plugin.yaml`.
+- Beispiel `examples/hello`: `hello.plugin.yaml` ohne `name`, mit `requires: ">=1.0"`; Workflows und Pipelines der
+  Tests ohne `name`.
+
 ## v0.2.0 (unveröffentlicht)
 
 - **Referenz** (ADR 0014 von Runnel, E15b): `Reference` mit `outputs`, `records`, `errors` und `limits` an Actions

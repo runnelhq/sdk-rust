@@ -19,7 +19,7 @@
 //! }
 //!
 //! fn main() {
-//!     let mut p = Plugin::new("iban", "1.0.0"); // name and version as in plugin.yaml
+//!     let mut p = Plugin::new("iban", "1.0.0"); // name and version of iban.plugin.yaml
 //!     p.action(Action::new("iban.check", "Check IBAN", "Checks an IBAN", |_call, c: CheckConfig| {
 //!         Ok(serde_json::json!({ "valid": !c.iban.is_empty() }))
 //!     }));
@@ -390,7 +390,7 @@ pub(crate) struct ConnectionEntry {
     pub(crate) test: Option<Arc<TestFn>>,
 }
 
-/// A Runnel plugin: its name and version as in plugin.yaml, and the actions and connection
+/// A Runnel plugin: its name and version as in `<name>.plugin.yaml`, and the actions and connection
 /// types it offers. Create it with [`Plugin::new`], add actions and connection types, then
 /// call [`Plugin::main`].
 #[derive(Clone)]
@@ -416,7 +416,7 @@ fn is_type_name(s: &str) -> bool {
 }
 
 impl Plugin {
-    /// A plugin with the name and version from plugin.yaml; the namespace is the name.
+    /// A plugin with the name and version of `<name>.plugin.yaml`; the namespace is the name.
     /// Panics on an invalid name, which is a programming error.
     pub fn new(name: &str, version: &str) -> Plugin {
         assert!(
@@ -445,7 +445,7 @@ impl Plugin {
         &self.version
     }
 
-    /// Sets the namespace of plugin.yaml, if it differs from the name; all types of the
+    /// Sets the namespace of `<name>.plugin.yaml`, if it differs from the name; all types of the
     /// plugin start with it. Set it before adding actions.
     pub fn namespace(&mut self, namespace: &str) -> &mut Self {
         assert!(is_name(namespace), "runnel: invalid namespace {namespace:?}");

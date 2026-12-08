@@ -54,10 +54,10 @@ fn references() {
 
 #[test]
 fn version_matches_plugin_yaml() {
-    let yaml = include_str!("../plugin.yaml");
+    let yaml = include_str!("../hello.plugin.yaml");
     assert!(
         yaml.lines().any(|l| l == format!("version: {}", hello::VERSION)),
-        "plugin.yaml has another version than {}",
+        "hello.plugin.yaml has another version than {}",
         hello::VERSION
     );
 }
@@ -76,7 +76,7 @@ fn without_runnel_the_program_explains_itself() {
 #[test]
 fn with_runnel() {
     let Some(p) = Project::new(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/plugin.yaml"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/hello.plugin.yaml"),
         env!("CARGO_BIN_EXE_hello"),
     ) else {
         return;
@@ -88,7 +88,6 @@ fn with_runnel() {
         "workflows/greet.workflow.yaml",
         r#"kind: Workflow
 apiVersion: runnel/v1
-name: greet
 outputs:
   - name: MESSAGE
     value: "{{ results.greet.output.message }}"
@@ -116,7 +115,6 @@ links:
         "pipelines/greet.pipeline.yaml",
         r#"kind: Pipeline
 apiVersion: runnel/v1
-name: greet
 transforms:
   - id: rows
     type: core.generate-rows
