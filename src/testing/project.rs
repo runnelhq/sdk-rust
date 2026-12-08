@@ -19,7 +19,8 @@ pub struct Project {
 impl Project {
     /// Creates a project in a temporary folder for tests against Runnel: it copies the
     /// program of the plugin to `plugins/<name>/bin/<name>[.exe]` and `plugin_yaml` (the
-    /// plugin.yaml of the plugin, whose executable must point there) next to it, and
+    /// file `<name>.plugin.yaml` of the plugin, whose executable must point there; the name
+    /// comes from the file name) next to it, and
     /// trusts the plugin with `runnel plugins trust --yes`. The trust file lies in the
     /// temporary folder too, so the test does not touch the trusts of the user.
     ///
@@ -31,13 +32,17 @@ impl Project {
             eprintln!("{RUNNEL_ENV} is not set; set it to the runnel program to test against Runnel (test skipped)");
             return None;
         };
-        let yaml = std::fs::read_to_string(plugin_yaml.as_ref()).expect("read plugin.yaml");
-        let name = yaml
-            .lines()
-            .find_map(|l| l.strip_prefix("name:"))
-            .map(|n| n.trim().to_string())
+        let plugin_yaml = plugin_yaml.as_ref();
+        let file = plugin_yaml
+            .file_name()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let name = file
+            .strip_suffix(".plugin.yaml")
             .filter(|n| !n.is_empty())
-            .expect("plugin.yaml without name");
+            .unwrap_or_else(|| panic!("{file:?}: the plugin file is named <name>.plugin.yaml"))
+            .to_string();
+        let yaml = std::fs::read_to_string(plugin_yaml).expect("read the plugin file");
         let root = std::env::temp_dir().join(format!("runnel-plugin-test-{}-{}", std::process::id(), unique()));
         let p = Project {
             runnel: PathBuf::from(runnel),
@@ -48,7 +53,7 @@ impl Project {
         let bin = p.dir.join("plugins").join(&name).join("bin");
         std::fs::create_dir_all(&bin).expect("create plugin folder");
         std::fs::copy(executable.as_ref(), bin.join(&exe)).expect("copy plugin program");
-        p.write_file(&format!("plugins/{name}/plugin.yaml"), &yaml);
+        p.write_file(&format!("plugins/{name}/{name}.plugin.yaml"), &yaml);
         p.write_file(
             "project.yaml",
             "kind: Project\napiVersion: runnel/v1\nname: plugin-test\n",

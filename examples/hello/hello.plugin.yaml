@@ -1,6 +1,6 @@
 kind: Plugin
 apiVersion: runnel/v1
-name: hello
+requires: ">=1.0"
 version: 1.0.0
 description: Example plugin of the Rust SDK
 namespace: hello

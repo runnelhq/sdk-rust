@@ -12,7 +12,7 @@ beide SDKs beantworten dieselben Transkripte des Protokolls (`testdata/protocol/
 |---|---|
 | Crate | `runnel-plugin` (noch nicht auf crates.io; Einbinden über Git, siehe unten), dazu `runnel-plugin-derive` für `#[derive(Config)]` |
 | Protokoll | Version 1: `initialize`, `describe`, `action.execute`, `connection.test`, Transforms als Strom (`transform.open/batch/end/emit/closed`, `$/ack`), `transform.init`, `transform.detectFields`, `$/cancelRequest`, `shutdown` |
-| Runnel | Actions und Connection-Typen ab S49c, Transforms ab S50a, `init`/`detectFields` ab S50b |
+| Runnel | Actions und Connection-Typen ab S49c, Transforms ab S50a, `init`/`detectFields` ab S50b, `<name>.plugin.yaml` ab ADR 0032 |
 | Rust | ab 1.87 (Edition 2024) |
 | Lizenz | MIT; Abhängigkeiten im Plugin nur `serde` und `serde_json` (MIT oder Apache-2.0), das Derive-Makro braucht beim Bauen `syn`, `quote` und `proc-macro2` |
 
@@ -21,7 +21,7 @@ beide SDKs beantworten dieselben Transkripte des Protokolls (`testdata/protocol/
 ```toml
 # Cargo.toml
 [dependencies]
-runnel-plugin = { git = "https://github.com/runnelhq/sdk-rust", tag = "v0.2.0" }
+runnel-plugin = { git = "https://github.com/runnelhq/sdk-rust", tag = "v0.3.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ```
@@ -41,7 +41,7 @@ struct GreetConfig {
 }
 
 fn main() {
-    let mut p = Plugin::new("hello", "1.0.0"); // name und version wie in plugin.yaml
+    let mut p = Plugin::new("hello", "1.0.0"); // Name wie hello.plugin.yaml, version wie dort
     p.action(Action::new("hello.greet", "Greet", "Returns a greeting for a name", |call, c: GreetConfig| {
         call.log.info(format_args!("greeting {}", c.name));
         Ok(serde_json::json!({ "message": format!("Hello, {}!", c.name) }))
@@ -50,13 +50,28 @@ fn main() {
 }
 ```
 
+Zum Plugin gehört die Datei `hello.plugin.yaml` (ADR 0032 von Runnel): Der Name kommt aus dem Dateinamen, ein Feld
+`name` gibt es nicht; der Ordner des Plugins heißt wie das Plugin und darf überall im Projekt liegen.
+
+```yaml
+kind: Plugin
+apiVersion: runnel/v1
+requires: ">=1.0"       # Runnel-Version, die das Plugin braucht
+version: 1.0.0
+description: Example plugin of the Rust SDK
+namespace: hello
+executable:
+  windows: bin/hello.exe
+  linux: bin/hello
+```
+
 Das vollständige Beispiel mit Tests – Action und Transform `hello.greet` – liegt in [`examples/hello`](examples/hello). Bauen und im Projekt ablegen:
 
 ```bash
 cargo build --release -p hello
 ```
 ```bash
-mkdir -p D:/flows/plugins/hello/bin && cp target/release/hello.exe D:/flows/plugins/hello/bin/ && cp examples/hello/plugin.yaml D:/flows/plugins/hello/
+mkdir -p D:/flows/plugins/hello/bin && cp target/release/hello.exe D:/flows/plugins/hello/bin/ && cp examples/hello/hello.plugin.yaml D:/flows/plugins/hello/
 ```
 ```bash
 runnel plugins trust D:/flows
