@@ -1,5 +1,17 @@
 # Änderungen
 
+## v0.3.1 (unveröffentlicht)
+
+- **Behoben:** `serde` 1.0.229 wurde auf crates.io zurückgezogen (yanked). Weil das SDK genau diese Version verlangte
+  (`=1.0.229`), ließ sich ein neues Plugin ohne `Cargo.lock` mit keiner SDK-Version mehr bauen. Jetzt `serde` 1.0.230.
+- **Versionen als Untergrenze:** Das SDK und das Derive-Makro geben ihre Abhängigkeiten als Untergrenze an (z. B.
+  `serde = "1.0.230"`) statt exakt. Fest sind die Versionen über die `Cargo.lock` – im SDK (die CI baut und testet mit
+  `--locked`) wie im Plugin. So kann ein Plugin nach einem Rückzug oder einer Sicherheitsmeldung eine neuere Version
+  wählen, ohne auf ein neues SDK zu warten (ADR 0004 von Runnel: Versionen fest, hier über die Lock-Datei).
+- Derive-Makro mit `syn` 3.0.10 (wie `serde_derive`; `syn` ist nicht mehr doppelt im Build).
+- **Rust ab 1.88** statt 1.87: Das Derive-Makro nutzt `if let … && let …`, das es erst ab 1.88 gibt; mit 1.87 baute
+  schon v0.3.0 nicht. Die CI prüft die Mindestversion jetzt in einem eigenen Job.
+
 ## v0.3.0 (unveröffentlicht)
 
 - **Dateinamen nach ADR 0032 von Runnel:** Ein Plugin beschreibt die Datei `<name>.plugin.yaml` im Ordner `<name>`;

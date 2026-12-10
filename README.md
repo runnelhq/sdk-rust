@@ -13,15 +13,15 @@ beide SDKs beantworten dieselben Transkripte des Protokolls (`testdata/protocol/
 | Crate | `runnel-plugin` (noch nicht auf crates.io; Einbinden über Git, siehe unten), dazu `runnel-plugin-derive` für `#[derive(Config)]` |
 | Protokoll | Version 1: `initialize`, `describe`, `action.execute`, `connection.test`, Transforms als Strom (`transform.open/batch/end/emit/closed`, `$/ack`), `transform.init`, `transform.detectFields`, `$/cancelRequest`, `shutdown` |
 | Runnel | Actions und Connection-Typen ab S49c, Transforms ab S50a, `init`/`detectFields` ab S50b, `<name>.plugin.yaml` ab ADR 0032 |
-| Rust | ab 1.87 (Edition 2024) |
-| Lizenz | MIT; Abhängigkeiten im Plugin nur `serde` und `serde_json` (MIT oder Apache-2.0), das Derive-Makro braucht beim Bauen `syn`, `quote` und `proc-macro2` |
+| Rust | ab 1.88 (Edition 2024; geprüft in der CI) |
+| Lizenz | MIT; Abhängigkeiten im Plugin nur `serde` und `serde_json` (MIT oder Apache-2.0), das Derive-Makro braucht beim Bauen `syn`, `quote` und `proc-macro2`; Versionen als Untergrenze, festgelegt in der `Cargo.lock` des Plugins |
 
 ## Ein Plugin in fünf Minuten
 
 ```toml
 # Cargo.toml
 [dependencies]
-runnel-plugin = { git = "https://github.com/runnelhq/sdk-rust", tag = "v0.3.0" }
+runnel-plugin = { git = "https://github.com/runnelhq/sdk-rust", tag = "v0.3.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ```
