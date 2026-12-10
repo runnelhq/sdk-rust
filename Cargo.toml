@@ -1,6 +1,6 @@
 [package]
 name = "runnel-plugin"
-version = "0.3.0"
+version = "0.3.1"
 description = "SDK for Runnel plugins: JSON-RPC over stdin/stdout, schemas from Rust types, transforms as streams"
 edition.workspace = true
 rust-version.workspace = true
@@ -16,14 +16,16 @@ members = ["derive", "examples/hello"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.87"
+rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/runnelhq/sdk-rust"
 
 [dependencies]
-runnel-plugin-derive = { path = "derive", version = "=0.3.0" }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.157", features = ["raw_value"] }
+runnel-plugin-derive = { path = "derive", version = "=0.3.1" }
+# Lower bounds, not exact versions: a plugin chooses newer versions in its own Cargo.lock (e.g. after
+# a yanked release or an advisory). The versions the SDK is tested with are in Cargo.lock (CI: --locked).
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 
 [profile.release]
 strip = true
