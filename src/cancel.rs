@@ -31,6 +31,11 @@ impl Cancel {
         *guard
     }
 
+    /// Whether both belong to the same request.
+    pub(crate) fn is_same(&self, other: &Cancel) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
     pub(crate) fn cancel(&self) {
         let (lock, cv) = &*self.inner;
         *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;

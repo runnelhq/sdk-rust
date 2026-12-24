@@ -41,6 +41,7 @@ fn init_greet() {
             open: false,
         },
         targets: vec![],
+        ..Default::default()
     };
     let res = c.init("hello.greet", json!({"field": "nom"}), &input).unwrap();
     assert_eq!(res.problems[0].message, r#"field "nom" is not in the input"#);
@@ -109,6 +110,23 @@ links:
     assert_eq!(code, 0, "{out}");
     assert!(out.contains(r#"output MESSAGE = "HELLO, RUNNEL!""#), "{out}");
     assert!(out.contains("hello: greeting Runnel"), "{out}");
+
+    // A test of the workflow runs the action without a mock: external(false).
+    p.write_file(
+        "tests/greet.test.yaml",
+        r#"kind: Test
+apiVersion: runnel/v1
+workflow: greet
+params:
+  SHOUT: "false"
+expect:
+  status: success
+  outputs:
+    MESSAGE: Hello, Runnel!
+"#,
+    );
+    let (out, code) = p.runnel(&["test", &p.dir.to_string_lossy()]);
+    assert_eq!(code, 0, "{out}");
 
     // The transform in a pipeline: 2,000 records through the plugin and its error link.
     p.write_file(

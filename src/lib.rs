@@ -134,13 +134,15 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 ///   `only = "field:a|b"` (the field applies only when another field has one of the
 ///   values); `connection = "ldap|ldap-ad"` (the name of a connection of these types: the
 ///   field must be a struct, which receives the resolved connection, see
-///   [`ConnectionInfo`]); `skip` (decoded, but not part of the schema).
+///   [`ConnectionInfo`]); `path` (a text or list of texts naming local files or folders:
+///   Runnel can check fixed paths); `skip` (decoded, but not part of the schema). The
+///   `values` of a `Vec<String>` are the allowed values of each text.
 ///
 /// Runnel sends configurations with null or without optional fields, so a struct should
 /// have `#[serde(default)]` (and derive or implement `Default`). Texts in number and
 /// boolean fields are converted, because resolved variables arrive as text; a value that
 /// does not fit fails with a message such as `field "times": expected a whole number,
-/// got string`.
+/// got string`. The fields of a resolved connection are treated the same way.
 pub trait Config: DeserializeOwned + Send + 'static {
     /// The schema of the struct; `depth` guards against recursive types.
     fn schema_at(depth: usize) -> Result<ConfigSchema, schema::SchemaError>;
@@ -160,6 +162,12 @@ pub struct NoConfig {}
 impl Config for NoConfig {
     fn schema_at(depth: usize) -> Result<ConfigSchema, schema::SchemaError> {
         schema::ObjectBuilder::new(depth)?.finish()
+    }
+}
+
+impl schema::SchemaType for NoConfig {
+    fn schema_at(depth: usize) -> Result<ConfigSchema, schema::SchemaError> {
+        <NoConfig as Config>::schema_at(depth)
     }
 }
 
@@ -194,6 +202,12 @@ pub struct ConnectionInfo {
 impl Config for ConnectionInfo {
     fn schema_at(depth: usize) -> Result<ConfigSchema, schema::SchemaError> {
         schema::ObjectBuilder::new(depth)?.finish()
+    }
+}
+
+impl schema::SchemaType for ConnectionInfo {
+    fn schema_at(depth: usize) -> Result<ConfigSchema, schema::SchemaError> {
+        <ConnectionInfo as Config>::schema_at(depth)
     }
 }
 
@@ -267,6 +281,7 @@ pub struct Action<C> {
     label: String,
     description: String,
     example: String,
+    external: bool,
     reference: Reference,
     run: Arc<RunFn<C>>,
 }
@@ -289,6 +304,7 @@ impl<C: Config> Action<C> {
             label: label.to_string(),
             description: description.to_string(),
             example: String::new(),
+            external: true,
             reference: Reference::default(),
             run: Arc::new(move |call, c| {
                 let out = run(call, c)?;
@@ -298,8 +314,8 @@ impl<C: Config> Action<C> {
     }
 
     /// Optional: one of the constants in [`category`] puts the action into that group of the
-    /// palette; without, it is in a group of its own named after the plugin ("Plugin:
-    /// <name>").
+    /// palette; without, it is in a group of its own named after the plugin, e.g. "Plugin:
+    /// iban".
     pub fn category(mut self, category: &str) -> Self {
         self.category = category.to_string();
         self
@@ -308,6 +324,14 @@ impl<C: Config> Action<C> {
     /// Optional YAML of the action for the help in the editor.
     pub fn example(mut self, yaml: &str) -> Self {
         self.example = yaml.to_string();
+        self
+    }
+
+    /// Whether the action reads or changes anything outside the run, e.g. files or
+    /// services (default true). With `external(false)`, tests of workflows (`kind: Test`,
+    /// ADR 0033 of Runnel) run it as it is; otherwise they need a mock or `allowExternal`.
+    pub fn external(mut self, external: bool) -> Self {
+        self.external = external;
         self
     }
 
@@ -363,6 +387,8 @@ pub(crate) struct ActionDescriptor {
     pub(crate) schema: ConfigSchema,
     #[serde(skip_serializing_if = "String::is_empty")]
     example: String,
+    #[serde(skip_serializing_if = "Clone::clone")]
+    external: bool,
     #[serde(flatten)]
     pub(crate) reference: Reference,
 }
@@ -446,11 +472,11 @@ impl Plugin {
     }
 
     /// Sets the namespace of `<name>.plugin.yaml`, if it differs from the name; all types of the
-    /// plugin start with it. Set it before adding actions.
+    /// plugin start with it. Set it before adding types.
     pub fn namespace(&mut self, namespace: &str) -> &mut Self {
         assert!(is_name(namespace), "runnel: invalid namespace {namespace:?}");
         assert!(
-            self.actions.is_empty() && self.connections.is_empty(),
+            self.actions.is_empty() && self.connections.is_empty() && self.transforms.is_empty(),
             "runnel: set the namespace before adding types"
         );
         self.namespace = namespace.to_string();
@@ -516,6 +542,7 @@ impl Plugin {
                 description: a.description,
                 schema,
                 example: a.example,
+                external: a.external,
                 reference: a.reference,
             },
             run: Arc::new(move |call, raw| {

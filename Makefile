@@ -11,11 +11,12 @@ test:
 	RUNNEL_BIN=$(RUNNEL_BIN) cargo test --workspace --all-targets
 	cargo test --workspace --doc
 
-## lint: Formatierung und Clippy für Linux- und Windows-Code (rustup target add $(WINDOWS_TARGET))
+## lint: Formatierung, Clippy für Linux- und Windows-Code, Verweise der API-Doku (rustup target add $(WINDOWS_TARGET))
 lint:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy --workspace --all-targets --target $(WINDOWS_TARGET) -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 ## fmt: Quelltext formatieren
 fmt:

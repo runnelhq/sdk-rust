@@ -137,11 +137,39 @@ schema_error!(bad_default, r#"field "x": default: "abc" is not a whole number"#,
 schema_error!(bad_bool, "is not true or false", { #[runnel(default = "maybe")] x: bool, });
 schema_error!(bad_enum, "is not a number", { #[runnel(values = "a|b")] x: f64, });
 schema_error!(default_on_list, "values are only supported", { #[runnel(default = "1")] x: Vec<i64>, });
+schema_error!(values_on_list_of_numbers, "values are only supported", { #[runnel(values = "1|2")] x: Vec<i64>, });
+schema_error!(path_on_int, "path is only allowed for texts and lists of texts", { #[runnel(path)] x: i64, });
 schema_error!(format_on_int, "format is only allowed", { #[runnel(format = "runnel-text")] x: i64, });
 schema_error!(only_without_sibling, r#"only names "y""#, { #[runnel(only = "y:a")] x: String, });
 schema_error!(only_without_values, "only must be", { #[runnel(only = "y")] x: String, });
 schema_error!(connection_and_format, "connection does not go with another format", { #[runnel(connection = "a", format = "runnel-text")] x: String, });
 schema_error!(used_twice, "field name used twice", { #[serde(flatten)] e: Embedded, #[serde(rename = "base")] b: String, });
+
+/// As in Runnel: the values of a list of texts stand on each text (ADR 0035), a field with
+/// local files has x-runnel-path (ADR 0034).
+#[test]
+fn list_values_and_paths() {
+    #[derive(Deserialize, Config, Default)]
+    #[serde(default)]
+    #[allow(dead_code)]
+    struct Files {
+        #[runnel(values = "success|failed")]
+        states: Vec<String>,
+        #[runnel(path)]
+        template: String,
+        #[runnel(path, required)]
+        attachments: Vec<String>,
+    }
+    let got = serde_json::to_value(Files::schema().unwrap()).unwrap();
+    assert_eq!(
+        got["properties"],
+        serde_json::json!({
+            "states": {"type": "array", "items": {"type": "string", "enum": ["success", "failed"]}},
+            "template": {"type": "string", "x-runnel-path": true},
+            "attachments": {"type": "array", "items": {"type": "string"}, "x-runnel-path": true},
+        })
+    );
+}
 
 #[test]
 fn recursive_type() {

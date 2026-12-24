@@ -69,7 +69,7 @@ impl Plugin {
         let (cancels, streams): (Vec<Cancel>, Vec<_>) = {
             let st = srv.lock();
             (
-                st.running.values().cloned().collect(),
+                st.running.values().flatten().cloned().collect(),
                 st.streams.values().cloned().collect(),
             )
         };
@@ -125,8 +125,20 @@ pub(crate) struct Server {
 #[derive(Default)]
 pub(crate) struct State {
     initialized: bool,
-    running: HashMap<String, Cancel>,
+    /// By id of the request; several only if the host uses an id again too early.
+    running: HashMap<String, Vec<Cancel>>,
     pub(crate) streams: HashMap<u64, Arc<crate::transform::Shared>>,
+}
+
+impl State {
+    fn finished(&mut self, key: &str, cancel: &Cancel) {
+        if let Some(cancels) = self.running.get_mut(key) {
+            cancels.retain(|c| !c.is_same(cancel));
+            if cancels.is_empty() {
+                self.running.remove(key);
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -310,7 +322,7 @@ impl Server {
                 return;
             };
             let key = normalize_id(p.id);
-            if let Some(c) = self.lock().running.get(&key) {
+            for c in self.lock().running.get(&key).into_iter().flatten() {
                 c.cancel();
             }
             return;
@@ -441,7 +453,7 @@ impl Server {
         let cancel = Cancel::new();
         let key = normalize_id(id);
         let id: Box<RawValue> = id.to_owned();
-        self.lock().running.insert(key.clone(), cancel.clone());
+        self.lock().running.entry(key.clone()).or_default().push(cancel.clone());
         let srv = Arc::clone(self);
         self.spawn(move || {
             let ctx = Context::new(srv.log.clone(), cancel.clone());
@@ -452,12 +464,12 @@ impl Server {
             } else {
                 None
             };
-            srv.lock().running.remove(&key);
+            srv.lock().finished(&key, &cancel);
             match result {
-                _ if cancel.is_cancelled() => srv.fail(Some(&id), code::REQUEST_CANCELLED, "request cancelled".into()),
+                _ if cancel.is_cancelled() => srv.fail(Some(&id), code::REQUEST_CANCELLED, "cancelled".into()),
                 Some(Ok(v)) => srv.reply(&id, v),
                 Some(Err(e)) => srv.fail(Some(&id), code::ACTION_FAILED, e.to_string()),
-                None => srv.fail(Some(&id), code::REQUEST_CANCELLED, "request cancelled".into()),
+                None => srv.fail(Some(&id), code::REQUEST_CANCELLED, "cancelled".into()),
             }
         });
     }

@@ -9,11 +9,11 @@ use serde_json::Value as Json;
 use serde_json::value::RawValue;
 
 use crate::serve::{RunContext, Server, byte_size, fits, safely};
-use crate::value::{Field, Row, decode_row};
+use crate::value::{Field, Row, Value, decode_row};
 use crate::{Cancel, Config, ConfigSchema, Context, Error, Logger, MAX_MESSAGE_SIZE, Plugin, code, decode};
 
 /// Categories of transforms in the palette of the editor (besides
-/// [`category::EXECUTION`]).
+/// [`crate::category::EXECUTION`]).
 pub mod transform_category {
     pub const INPUT: &str = "input";
     pub const TRANSFORM: &str = "transform";
@@ -73,6 +73,20 @@ pub struct InitInput {
     /// The ids of the transforms that data links lead to.
     #[serde(default, deserialize_with = "null_as_default")]
     pub targets: Vec<String>,
+    /// The paths in `with:` whose values still contain a variable (`${…}`) or an expression
+    /// (`{{ … }}`), e.g. `seed` or `fields[2].max`; the SDK fills it from the
+    /// configuration. See [`InitInput::is_unresolved`].
+    #[serde(skip)]
+    pub unresolved: Vec<String>,
+}
+
+impl InitInput {
+    /// Whether the value at a path is not known yet, because it comes from a variable or an
+    /// expression. Such a value has its default in the configuration unless the field is a
+    /// text, so `init` should not report it as missing or wrong.
+    pub fn is_unresolved(&self, path: &str) -> bool {
+        self.unresolved.iter().any(|p| p == path)
+    }
 }
 
 /// The answer of `init`.
@@ -164,6 +178,7 @@ pub struct Transform<C> {
     example: String,
     record_errors: bool,
     parallel: bool,
+    external: bool,
     reference: crate::Reference,
     run: Arc<RunFn<C>>,
     init: Option<Arc<InitFn<C>>>,
@@ -188,6 +203,7 @@ impl<C: Config> Transform<C> {
             example: String::new(),
             record_errors: false,
             parallel: false,
+            external: true,
             reference: crate::Reference::default(),
             run: Arc::new(run),
             init: None,
@@ -195,7 +211,7 @@ impl<C: Config> Transform<C> {
         }
     }
 
-    /// Optional: one of [`transform_category`] (or [`category::EXECUTION`]) puts the
+    /// Optional: one of [`transform_category`] (or [`crate::category::EXECUTION`]) puts the
     /// transform into that group of the palette; without, it is in the group of the plugin
     /// and behaves like one of category transform. An input needs
     /// [`transform_category::INPUT`], so that the editor offers no link into it.
@@ -229,11 +245,20 @@ impl<C: Config> Transform<C> {
         self
     }
 
+    /// Whether the transform reads or changes anything outside the run, e.g. files or
+    /// services (default true). With `external(false)`, tests of pipelines (`kind: Test`,
+    /// ADR 0033 of Runnel) run it as it is; otherwise they need a mock or `allowExternal`.
+    pub fn external(mut self, external: bool) -> Self {
+        self.external = external;
+        self
+    }
+
     /// Optional: checks the configuration and tells the fields of the output
     /// (`transform.init`), when Runnel checks the pipeline and before the run. Fields with
     /// secrets are empty, connections only have their name and variables may still be
     /// `${…}` – `init` checks, it must not connect. Values that do not fit the struct are
-    /// left at their default.
+    /// left at their default, also inside lists, whose entries keep their position;
+    /// [`InitInput::is_unresolved`] tells which values are not known yet.
     pub fn init<F>(mut self, init: F) -> Self
     where
         F: Fn(&Context, &InitInput, C) -> InitResult + Send + Sync + 'static,
@@ -275,6 +300,8 @@ pub(crate) struct TransformDescriptor {
     init: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     detect_fields: bool,
+    #[serde(skip_serializing_if = "Clone::clone")]
+    external: bool,
     #[serde(flatten)]
     pub(crate) reference: crate::Reference,
 }
@@ -314,7 +341,13 @@ impl Plugin {
         let init = t.init.map(|f| -> Arc<RawInitFn> {
             let s = schema.clone();
             Arc::new(move |ctx, input, raw| match decode::decode_lenient::<C>(raw, &s) {
-                Ok(c) => f(ctx, input, c),
+                Ok(lenient) => {
+                    let mut input = input.clone();
+                    input.unresolved = lenient.unresolved;
+                    let mut res = f(ctx, &input, lenient.config);
+                    res.problems.splice(0..0, lenient.problems);
+                    res
+                }
                 Err(e) => InitResult {
                     output: None,
                     problems: vec![Problem::error("", e.to_string())],
@@ -338,6 +371,7 @@ impl Plugin {
                 parallel: t.parallel,
                 init: init.is_some(),
                 detect_fields: detect.is_some(),
+                external: t.external,
                 reference: t.reference,
             },
             init,
@@ -501,8 +535,15 @@ impl Stream {
     /// Writes rows with the given fields to a target: [`TO_MAIN`], [`TO_ERROR`] or the id
     /// of a transform from a field with format `runnel-target`. It waits until Runnel takes
     /// more records. Rows that do not fit into one message (16 MiB) are sent in several; a
-    /// single record larger than that is an error.
+    /// single record larger than that is an error. So are a record with another number of
+    /// values than fields, and the numbers NaN and infinite, which JSON does not have; send
+    /// such records to [`TO_ERROR`] or emit [`crate::Value::Null`] instead.
     pub fn emit(&self, to: &str, fields: &[Field], rows: &[Row]) -> Result<(), Error> {
+        check_rows(fields, rows).map_err(|e| format!("records for {to:?}: {e}"))?;
+        self.send_rows(to, fields, rows)
+    }
+
+    fn send_rows(&self, to: &str, fields: &[Field], rows: &[Row]) -> Result<(), Error> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -529,8 +570,8 @@ impl Stream {
                 .into());
             }
             let (a, b) = rows.split_at(rows.len() / 2);
-            self.emit(to, fields, a)?;
-            return self.emit(to, fields, b);
+            self.send_rows(to, fields, a)?;
+            return self.send_rows(to, fields, b);
         }
         {
             let mut st = self.shared.lock();
@@ -545,6 +586,30 @@ impl Stream {
         self.srv.send_raw(&data);
         Ok(())
     }
+}
+
+/// Finds records that would arrive wrong: values missing or left over, NaN and infinite.
+fn check_rows(fields: &[Field], rows: &[Row]) -> Result<(), String> {
+    for (i, row) in rows.iter().enumerate() {
+        if row.len() != fields.len() {
+            return Err(format!(
+                "record {} has {} values for {} fields",
+                i + 1,
+                row.len(),
+                fields.len()
+            ));
+        }
+        for (f, v) in fields.iter().zip(row) {
+            if matches!(v, Value::Float(x) if !x.is_finite()) {
+                return Err(format!(
+                    "record {}, field {:?}: NaN and infinite cannot be passed on; check the calculation it comes from, e.g. a division by zero",
+                    i + 1,
+                    f.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl std::fmt::Debug for Stream {

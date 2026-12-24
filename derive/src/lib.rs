@@ -30,6 +30,7 @@ struct FieldOptions {
     group: Option<String>,
     only: Option<String>,
     connection: Option<String>,
+    path: bool,
     skip: bool,
 }
 
@@ -93,11 +94,11 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
             opt(&opts.only),
             opt(&opts.connection),
         );
-        let required = opts.required;
-        // A connection field names the connection in the file; the plugin receives it
-        // resolved, so the Rust type of the field is not part of the schema.
+        let (required, path) = (opts.required, opts.path);
+        // A connection field names the connection in the file, so the schema is a text; the
+        // plugin receives it resolved, decoded with the fields of the Rust type.
         let schema = if opts.connection.is_some() {
-            quote!(::runnel_plugin::schema::ConfigSchema::of_type("string"))
+            quote!(::runnel_plugin::schema::ConfigSchema::connection_to::<#ty>(builder.depth())?)
         } else {
             quote!(<#ty as ::runnel_plugin::schema::SchemaType>::schema_at(builder.depth())?)
         };
@@ -112,6 +113,7 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 group: #group,
                 only: #only,
                 connection: #connection,
+                path: #path,
             })?;
         });
     }
@@ -167,6 +169,7 @@ fn runnel_options(attrs: &[Attribute]) -> syn::Result<FieldOptions> {
             };
             match key.as_str() {
                 "required" => o.required = true,
+                "path" => o.path = true,
                 "skip" => o.skip = true,
                 "doc" => o.doc = Some(value(&meta)?),
                 "default" => o.default = Some(value(&meta)?),
@@ -178,7 +181,7 @@ fn runnel_options(attrs: &[Attribute]) -> syn::Result<FieldOptions> {
                 "connection" => o.connection = Some(value(&meta)?),
                 _ => {
                     return Err(meta.error(
-                        "unknown runnel option; known are required, skip, doc, default, example, values, format, group, only, connection",
+                        "unknown runnel option; known are required, path, skip, doc, default, example, values, format, group, only, connection",
                     ));
                 }
             }

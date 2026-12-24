@@ -109,6 +109,7 @@ fn init_checks_and_tells_the_output() {
             open: false,
         },
         targets: vec!["write".into()],
+        ..Default::default()
     };
     // Connections come by name, secrets empty, variables unresolved: the count stays at its default.
     let res = c

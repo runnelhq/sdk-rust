@@ -1,0 +1,9 @@
+# $/cancelRequest as Runnel 1.0 sends it: a request ends (timeout, end of the run) and the host does not wait for
+# its answer. Needs a plugin action that waits until it is cancelled (golden.echo with the text "wait").
+→ {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"encodings":["json"],"runnel":{"version":"<any>"}}}
+← {"id":1,"jsonrpc":"2.0","result":{"concurrency":4,"encoding":"json","name":"golden","protocolVersion":1,"version":"1.0.0"}}
+→ {"jsonrpc":"2.0","id":2,"method":"action.execute","params":{"type":"golden.echo","config":{"text":"wait"},"context":{"runId":"01RUN","actionId":"echo","projectDir":"<any>"}}}
+→ {"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}
+← {"error":{"code":-32800,"message":"cancelled"},"id":2,"jsonrpc":"2.0"}
+→ {"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+← {"id":3,"jsonrpc":"2.0","result":null}
