@@ -1,7 +1,9 @@
 //! Transcripts of the protocol (testdata/protocol): the "→ " lines go to the plugin, its
 //! answers must be the "← " lines, compared as JSON (the order of keys does not matter).
-//! The transcripts are those of the Go SDK, so both SDKs speak the protocol alike. With
-//! UPDATE=1 the answers are written anew; check the diff before committing.
+//! handshake, action, stream and cancel are unchanged copies from Runnel
+//! (internal/plugin/testdata/protocol), which are the originals; errors, sdk-action and
+//! sdk-stream cover what the SDKs do beyond them. With UPDATE=1 the answers are written
+//! anew; check the diff before committing.
 
 mod common;
 

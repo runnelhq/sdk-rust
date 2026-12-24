@@ -47,10 +47,18 @@ pub struct ConfigSchema {
     pub only: BTreeMap<String, Vec<Json>>,
     /// The connection types a field of format runnel-connection accepts.
     pub connection: Vec<String>,
+    /// The field names a local file or folder (or a list of them).
+    pub path: bool,
     /// The section of a form the field is shown in.
     pub group: Option<String>,
     /// `Some(None)`: no other properties (structs); `Some(Some(s))`: values of a map.
     pub additional_properties: Option<Option<Box<ConfigSchema>>>,
+    /// The fields of the struct that receives the resolved connection; for decoding only,
+    /// not part of the JSON Schema.
+    pub(crate) resolved: Option<Box<ConfigSchema>>,
+    /// The values the Rust type of a whole number can hold; for decoding only, not part of
+    /// the JSON Schema.
+    pub(crate) range: Option<(i128, i128)>,
 }
 
 impl ConfigSchema {
@@ -62,13 +70,37 @@ impl ConfigSchema {
         }
     }
 
+    /// The schema of a field with the name of a connection, whose resolved form is decoded
+    /// into T. Used by the code that `#[derive(Config)]` generates.
+    #[doc(hidden)]
+    pub fn connection_to<T: SchemaType>(depth: usize) -> Result<ConfigSchema, SchemaError> {
+        Ok(ConfigSchema {
+            resolved: Some(Box::new(T::schema_at(depth)?)),
+            ..ConfigSchema::of_type("string")
+        })
+    }
+
+    /// Whether any value is allowed (`serde_json::Value`).
+    pub(crate) fn is_any(&self) -> bool {
+        self.type_.is_none()
+    }
+
     /// The schema of a property.
     pub fn property(&self, name: &str) -> Option<&ConfigSchema> {
         self.properties.iter().find(|(n, _)| n == name).map(|(_, s)| s)
     }
 
+    /// The fields of the resolved connection, if this is the name of one.
+    pub(crate) fn connection_fields(&self) -> Option<&ConfigSchema> {
+        self.resolved.as_deref().filter(|_| !self.connection.is_empty())
+    }
+
     fn is_type(&self, t: &str) -> bool {
         self.type_.as_deref() == Some(t)
+    }
+
+    fn is_text_list(&self) -> bool {
+        self.is_type("array") && self.items.as_ref().is_some_and(|i| i.is_type("string"))
     }
 
     /// The schema of the values of a map, if this is one.
@@ -132,6 +164,9 @@ impl Serialize for ConfigSchema {
         if !self.connection.is_empty() {
             m.serialize_entry("x-runnel-connection", &self.connection)?;
         }
+        if self.path {
+            m.serialize_entry("x-runnel-path", &true)?;
+        }
         if let Some(g) = &self.group {
             m.serialize_entry("x-runnel-group", g)?;
         }
@@ -177,20 +212,24 @@ macro_rules! simple {
 
 simple!("string", String, &'static str, char);
 simple!("boolean", bool);
-simple!("integer", i8, i16, i32, i64, i128, isize);
 simple!("number", f32, f64);
 
-macro_rules! unsigned {
-    ($($ty:ty),*) => {$(
+macro_rules! integer {
+    ($minimum:expr, $($ty:ty),*) => {$(
         impl SchemaType for $ty {
             fn schema_at(_: usize) -> Result<ConfigSchema, SchemaError> {
-                Ok(ConfigSchema { minimum: Some(0), ..ConfigSchema::of_type("integer") })
+                Ok(ConfigSchema {
+                    minimum: $minimum,
+                    range: Some((<$ty>::MIN as i128, i128::try_from(<$ty>::MAX).unwrap_or(i128::MAX))),
+                    ..ConfigSchema::of_type("integer")
+                })
             }
         }
     )*};
 }
 
-unsigned!(u8, u16, u32, u64, u128, usize);
+integer!(None, i8, i16, i32, i64, i128, isize);
+integer!(Some(0), u8, u16, u32, u64, u128, usize);
 
 impl SchemaType for Json {
     fn schema_at(_: usize) -> Result<ConfigSchema, SchemaError> {
@@ -250,6 +289,7 @@ pub struct FieldOptions {
     pub group: Option<&'static str>,
     pub only: Option<&'static str>,
     pub connection: Option<&'static str>,
+    pub path: bool,
 }
 
 /// Builds the schema of a struct field by field. Used by the code that `#[derive(Config)]`
@@ -293,6 +333,12 @@ impl ObjectBuilder {
                 values.split('|').map(|v| Json::String(v.to_string())).collect(),
             );
         }
+        if o.path {
+            if !s.is_type("string") && !s.is_text_list() {
+                return Err(at("path is only allowed for texts and lists of texts".into()));
+            }
+            s.path = true;
+        }
         let mut format = o.format.map(str::to_string);
         if let Some(conn) = o.connection {
             if format.as_deref().is_some_and(|f| f != FORMAT_CONNECTION) {
@@ -304,7 +350,7 @@ impl ObjectBuilder {
         if let Some(f) = format {
             if s.is_type("string") {
                 s.format = Some(f);
-            } else if s.is_type("array") && s.items.as_ref().is_some_and(|i| i.is_type("string")) {
+            } else if s.is_text_list() {
                 s.items.as_mut().expect("items").format = Some(f);
             } else if s.is_type("object") && s.map_values().is_some_and(|v| v.is_type("string")) {
                 s.format = Some(f.clone());
@@ -325,8 +371,15 @@ impl ObjectBuilder {
             s.examples = vec![parse_value(&t, e).map_err(|e| at(format!("example: {e}")))?];
         }
         if let Some(values) = o.enumeration {
+            // The values of a list of texts are the values of each text, as in Runnel.
+            let target = match &mut s.items {
+                Some(items) if items.is_type("string") => items.as_mut(),
+                _ => &mut s,
+            };
+            let t = target.type_.clone().unwrap_or_default();
             for v in values.split('|') {
-                s.enumeration
+                target
+                    .enumeration
                     .push(parse_value(&t, v).map_err(|e| at(format!("values: {e}")))?);
             }
         }

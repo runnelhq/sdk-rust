@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use runnel_plugin::testing::Client;
-use runnel_plugin::{Action, Config, ConnectionType, NoConfig, Plugin, TestResult, code};
+use runnel_plugin::{Action, Config, ConnectionType, NoConfig, Plugin, TestResult, Transform, code};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -88,6 +88,21 @@ fn initialize_and_describe() {
     assert_eq!(d["actions"][0]["schema"]["required"], json!(["text"]));
     assert_eq!(d["connectionTypes"][0]["test"], true);
     assert!(d.get("transforms").is_none());
+}
+
+/// A type counts as external unless it says otherwise (ADR 0033 of Runnel).
+#[test]
+fn external_is_announced_only_when_false() {
+    let mut p = Plugin::new("demo", "1.0.0");
+    p.action(Action::new("demo.a", "A", "A", |_c, _: NoConfig| Ok(1)));
+    p.action(Action::new("demo.b", "B", "B", |_c, _: NoConfig| Ok(1)).external(false));
+    p.transform(Transform::new("demo.a", "A", "A", |_s, _: NoConfig| Ok(())));
+    p.transform(Transform::new("demo.b", "B", "B", |_s, _: NoConfig| Ok(())).external(false));
+    let d = Client::start(&p).describe().unwrap();
+    for kind in ["actions", "transforms"] {
+        assert!(d[kind][0].get("external").is_none(), "{d}");
+        assert_eq!(d[kind][1]["external"], false);
+    }
 }
 
 #[test]
@@ -320,6 +335,27 @@ fn stdin_ends_while_running() {
     assert_eq!(answers.last().unwrap()["error"]["code"], code::REQUEST_CANCELLED);
 }
 
+/// An id used again while the first request still runs: both are cancelled in the end.
+#[test]
+fn same_id_twice() {
+    let hang =
+        r#"{"jsonrpc":"2.0","id":2,"method":"action.execute","params":{"type":"demo.echo","config":{"text":"hang"}}}"#;
+    let input = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        hang,
+        hang,
+    ]
+    .join("\n");
+    let (answers, err) = serve_lines(&demo(), &input);
+    err.unwrap();
+    assert_eq!(answers.len(), 3);
+    assert!(
+        answers[1..]
+            .iter()
+            .all(|a| a["error"]["code"] == code::REQUEST_CANCELLED)
+    );
+}
+
 fn panics(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
     let err = std::panic::catch_unwind(f).expect_err("no panic");
     err.downcast_ref::<String>()
@@ -339,6 +375,14 @@ fn definition_mistakes_panic() {
             "outside the namespace",
             Box::new(move || {
                 Plugin::new("demo", "1").action(Action::new("other.x", "X", "X", |_c, _: NoConfig| Ok(1)));
+            }),
+        ),
+        (
+            "set the namespace before adding types",
+            Box::new(|| {
+                let mut p = Plugin::new("demo", "1");
+                p.transform(Transform::new("demo.x", "X", "X", |_s, _: NoConfig| Ok(())));
+                p.namespace("other");
             }),
         ),
         (

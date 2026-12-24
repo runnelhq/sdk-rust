@@ -128,6 +128,7 @@ pub fn plugin() -> Plugin {
     p.action(
         Action::new("hello.greet", "Greet", "Returns a greeting for a name", greet)
             .example("type: hello.greet\nwith:\n  name: World\n")
+            .external(false) // only computes: tests (kind: Test) need no mock
             .reference(
                 Reference::new()
                     .output(OutputField::new(
@@ -153,6 +154,7 @@ pub fn plugin() -> Plugin {
         .example("type: hello.greet\nwith:\n  field: name\n  target: greeting\n")
         .record_errors()
         .parallel()
+        .external(false)
         .init(init_greet)
         .reference(
             Reference::new()

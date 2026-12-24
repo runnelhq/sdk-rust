@@ -8,6 +8,7 @@ use runnel_plugin::{
     Reference, TO_ERROR, TO_MAIN, TestResult, Transform, Value, error_fields, error_row, field_index,
 };
 use serde::Deserialize;
+use std::time::Duration;
 
 #[derive(Deserialize, Config, Default, Debug)]
 #[serde(default)]
@@ -54,6 +55,10 @@ pub fn golden() -> Plugin {
             match c.text.as_str() {
                 "fail" => return Err("cannot echo".into()),
                 "panic" => panic!("boom"),
+                "wait" => {
+                    while !call.cancel().sleep(Duration::from_secs(60)) {}
+                    return Err("cancelled".into());
+                }
                 _ => {}
             }
             Ok(serde_json::json!({

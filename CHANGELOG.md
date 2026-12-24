@@ -1,6 +1,35 @@
 # Änderungen
 
-## v0.3.1 (unveröffentlicht)
+## Unveröffentlicht
+
+## v0.4.0 (2026-12-24)
+
+- **Neu – `external(false)`** an Actions und Transforms (ADR 0033 von Runnel): Der Baustein liest und ändert nichts
+  außerhalb des Laufs und braucht in Tests (`kind: Test`) keinen Mock.
+- **Neu – `#[runnel(path)]`** für Texte und Listen von Texten mit lokalen Dateien oder Ordnern (`x-runnel-path`,
+  ADR 0034).
+- **Neu – `values` bei `Vec<String>`:** erlaubte Werte je Text, wie in Runnel.
+- **Neu – `InitInput::is_unresolved`** und `unresolved`: `init` erkennt, welche Werte noch Variablen oder Ausdrücke sind.
+- **Behoben:** Eine Variable in einem Eintrag einer Liste ließ `init` die ganze Liste verwerfen; `validate` meldete dann
+  z. B. „at least one field is needed“. Jetzt bleibt nur der eine Wert bei seiner Vorgabe.
+- **Behoben:** Texte in Zahl- und `bool`-Feldern einer aufgelösten Connection (`port: ${env:PORT}`) werden in Actions
+  und Transforms umgewandelt wie beim Test der Connection; vorher scheiterte der Lauf.
+- **Behoben:** `null` in Feldern mit beliebigem Wert (`serde_json::Value`) ging verloren.
+- **Behoben:** `emit` machte aus `NaN` und unendlich still `null`; jetzt ein Fehler mit Datensatz und Feld, ebenso bei
+  einer anderen Zahl von Werten als Feldern.
+- **Behoben:** Zu große oder zu kleine Zahlen melden den erlaubten Bereich statt eines Rust-Typnamens, in `init` am Feld.
+  Unmögliche Tage und Uhrzeiten (`2026-02-31`, `99:99:99Z`) sind keine gültigen Werte mehr. `namespace` nach einem
+  Transform ist ein Programmierfehler (`panic`), wie nach einer Action.
+- **Behoben:** Zwei laufende Anfragen mit derselben ID: Die erste ließ sich nicht mehr abbrechen, und das Plugin endete
+  nach dem Schließen von stdin nicht (gefunden vom Zufallstest).
+- Transkripte `handshake`, `action`, `stream` und neu `cancel` sind unveränderte Kopien aus Runnel; die bisherigen
+  Fassungen von `action` und `stream` heißen `sdk-action.txt` und `sdk-stream.txt`. Abgebrochene Anfragen antworten mit
+  `cancelled` statt `request cancelled`.
+- Die CI prüft die Verweise der API-Doku.
+- **Bruch:** `InitInput` hat ein Feld mehr (in Tests `..Default::default()` ergänzen). Das Struct eines Feldes mit
+  `connection = "…"` muss `#[derive(Config)]` haben.
+
+## v0.3.1 (2026-12-10)
 
 - **Behoben:** `serde` 1.0.229 wurde auf crates.io zurückgezogen (yanked). Weil das SDK genau diese Version verlangte
   (`=1.0.229`), ließ sich ein neues Plugin ohne `Cargo.lock` mit keiner SDK-Version mehr bauen. Jetzt `serde` 1.0.230.
@@ -12,7 +41,7 @@
 - **Rust ab 1.88** statt 1.87: Das Derive-Makro nutzt `if let … && let …`, das es erst ab 1.88 gibt; mit 1.87 baute
   schon v0.3.0 nicht. Die CI prüft die Mindestversion jetzt in einem eigenen Job.
 
-## v0.3.0 (unveröffentlicht)
+## v0.3.0 (2026-12-08)
 
 - **Dateinamen nach ADR 0032 von Runnel:** Ein Plugin beschreibt die Datei `<name>.plugin.yaml` im Ordner `<name>`;
   der Name kommt aus dem Dateinamen, das Feld `name` entfällt, `plugin.yaml` erkennt Runnel nicht mehr.
@@ -23,7 +52,7 @@
   Tests ohne `name`.
 - `serde_json` 1.0.157 statt 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659).
 
-## v0.2.0 (unveröffentlicht)
+## v0.2.0 (2026-11-26)
 
 - **Referenz** (ADR 0014 von Runnel, E15b): `Reference` mit `outputs`, `records`, `errors` und `limits` an Actions
   und Transforms (`.reference(…)`); `describe` liefert die Schlüssel wie die eingebauten Bausteine, leere fehlen.
@@ -38,7 +67,7 @@
 - `testing::Project::command` startet `runnel` mit den Freigaben des Projekts, z. B. `runnel serve`.
 - Beispiel-Plugin mit Referenz; der Test gegen Runnel liest sie aus `/api/v1/catalog`.
 
-## Unveröffentlicht
+## v0.1.0 (2026-11-25)
 
 - Erste Fassung für Runnel ab S49c: Handshake, `describe` mit Schemas aus Rust-Structs (`#[derive(Config)]`, dieselben
   Schemas wie im Go-SDK und bei eingebauten Bausteinen), `action.execute`, Connection-Typen mit `connection.test`,

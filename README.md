@@ -6,7 +6,7 @@ SDK übernimmt das Protokoll; ein Plugin beschreibt nur seine Actions, Transform
 
 Verbindlich ist das Protokoll in [`docs/dev/PLUGINS.md`](https://github.com/runnelhq/runnel/blob/main/docs/dev/PLUGINS.md)
 von Runnel, nicht dieses SDK. Funktionsumfang und Verhalten folgen dem [Go-SDK](https://github.com/runnelhq/sdk-go);
-beide SDKs beantworten dieselben Transkripte des Protokolls (`testdata/protocol/`).
+die Transkripte des Protokolls (`testdata/protocol/`) kommen aus Runnel.
 
 | | |
 |---|---|
@@ -21,7 +21,7 @@ beide SDKs beantworten dieselben Transkripte des Protokolls (`testdata/protocol/
 ```toml
 # Cargo.toml
 [dependencies]
-runnel-plugin = { git = "https://github.com/runnelhq/sdk-rust", tag = "v0.3.1" }
+runnel-plugin = { git = "https://github.com/runnelhq/sdk-rust", tag = "v0.4.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ```
@@ -111,11 +111,12 @@ eingebauten Actions von Runnel (ADR 0014) und im Go-SDK. Runnel prüft die `with
 | Name des Feldes, `#[serde(rename = "…")]`, `#[serde(rename_all = "camelCase")]` | Name in der Datei |
 | `/// Kommentar` oder `#[runnel(doc = "…")]` | Beschreibung für Editor und Werkzeuge (englisch, ein Satz) |
 | `#[runnel(required)]` | Pflichtfeld |
-| `#[runnel(default = "…")]`, `example = "…"`, `values = "a\|b"` | Vorgabe, Beispiel, erlaubte Werte (`enum`) |
+| `#[runnel(default = "…")]`, `example = "…"`, `values = "a\|b"` | Vorgabe, Beispiel, erlaubte Werte (`enum`; bei `Vec<String>` für jeden Text) |
 | `#[runnel(format = "runnel-secret")]` | Passwort oder Token (nur solche Felder dürfen `${secret:…}` nutzen) |
 | `format = "runnel-duration"`, `"runnel-text"`, `"runnel-field"`, `"runnel-target"` | Zeitspanne (`30s`), mehrzeiliger Text, Feld der Datensätze, Ziel eines Daten-Links |
 | `#[runnel(group = "Advanced")]`, `only = "mode:b"` | Abschnitt im Formular; Feld gilt nur bei einem Wert eines anderen Feldes |
 | `#[runnel(connection = "ldap")]` | Name einer Connection dieser Typen; das Feld ist ein Struct und bekommt die **aufgelöste** Connection |
+| `#[runnel(path)]` | Text oder Liste von Texten mit lokalen Dateien oder Ordnern (`x-runnel-path`); Runnel kann feste Pfade prüfen (ADR 0034) |
 | `#[runnel(skip)]`, `#[serde(skip)]` | nicht im Schema (`skip` wird trotzdem gelesen) |
 | `#[serde(flatten)]` | Felder eines anderen `Config`-Structs übernehmen (z. B. `ConnectionInfo`) |
 
@@ -128,7 +129,11 @@ nicht zum Typ, `only` ohne Geschwisterfeld) sind Compile-Fehler oder `panic` bei
   und `Default`.
 - Texte in Feldern vom Typ Zahl oder `bool` wandelt das SDK um, denn ein Wert aus einer Variablen (`times: ${N}`)
   kommt als Text an. Passt ein Wert nicht, scheitert die Action mit einer Meldung wie
-  `field "times": expected a whole number, got string` – ohne Rust-Typnamen.
+  `field "times": expected a whole number, got string` – ohne Rust-Typnamen; eine zu große Zahl mit
+  `field "size": expected a whole number from 0 to 255, got 300`. Dasselbe gilt für die Felder einer aufgelösten
+  Connection (`port: ${env:PORT}`).
+- `null` in einem Feld mit beliebigem Wert (`serde_json::Value`) bleibt erhalten; in den übrigen Feldern steht es für
+  „nicht angegeben“.
 - Ohne Felder: `NoConfig`.
 
 ## Referenz: Ergebnis, Fehler und Grenzen
@@ -158,6 +163,16 @@ p.action(
 Texte englisch; `records`, `errors` und `limits` als Sätze mit Punkt, die Beschreibung einer Ausgabe ohne Punkt.
 `testing::check_references(&plugin())` prüft das wie die Vertragstests von Runnel: `errors` für jeden Baustein,
 `records` für jeden Transform, Typen, Pfade und Felder in `<…>`. Der Aufruf im Test ist freiwillig.
+
+## Bausteine in Tests (`kind: Test`)
+
+Runnel führt Bausteine von Plugins in Tests nur mit Mock oder `allowExternal` aus, weil sie nach außen wirken könnten
+(ADR 0033). Liest und ändert ein Baustein nichts außerhalb des Laufs – z. B. keine Datei und keinen Dienst –,
+sagt er das mit `.external(false)`; dann läuft er im Test wie sonst:
+
+```rust
+p.action(Action::new("iban.validate", "Validate IBAN", "Checks an IBAN", validate).external(false));
+```
 
 ## Connection-Typen
 
@@ -240,6 +255,9 @@ p.transform(
   `Bool`, `Date` (`"2026-11-24"`), `Datetime` (RFC 3339 mit Offset), `Binary` (Bytes, Base64 auf der Leitung), `Json`,
   `Null`. Ein Wert, der nicht zum Typ passt, beendet den Strom mit einer Meldung wie
   `row 3 of a batch: field "amount": "x" is not a value of type decimal`.
+- **Fehlerhafte Records** lehnt `emit` ab: eine andere Zahl von Werten als Felder, `NaN` und unendlich (JSON kennt sie
+  nicht; bis v0.3.1 kamen sie als `null` an). Wer solche Records erwartet, schreibt sie auf den Fehler-Link oder setzt
+  `Value::Null`. Im Ergebnis einer Action werden sie weiterhin zu `null`.
 - **Ein Fehler** aus der Funktion (oder ein `panic`) beendet den Strom mit `transform.closed` und Meldung; die Pipeline
   scheitert. Mehrere Ströme (auch `copies`) laufen in einem Prozess nebeneinander, je in einem eigenen Thread.
 - **Feldkopf:** Das SDK schickt `fields` mit jedem `emit` (wie das Go-SDK, wegen Runnel vor runnel#228).
@@ -263,8 +281,9 @@ Transform::new("hello.greet", "Greet", "…", greet_records)
 - **`.init(…)`** (optional, `transform.init`) prüft die Konfiguration und nennt die Felder des Ausgangs
   (`InitResult` mit `output` und `problems` am Pfad in `with`, z. B. `field` oder `fields[2].name`). Runnel ruft es
   beim Prüfen (`validate`, Editor) und vor dem Lauf auf: ohne Secrets, Connections nur mit Namen, Variablen eventuell
-  noch als `${…}`. Werte, die dann nicht zum Typ passen, bleiben bei ihrer Vorgabe. `init` soll prüfen, nicht
-  verbinden. Ohne `output` ist das Schema hinter dem Transform offen.
+  noch als `${…}`. Werte, die dann nicht zum Typ passen, bleiben bei ihrer Vorgabe – auch in Listen, deren Einträge
+  ihren Platz behalten. Ob ein Wert fehlt oder nur noch nicht bekannt ist, sagt `input.is_unresolved("seed")` (Pfad wie
+  in `problems`, z. B. `fields[2].max`). `init` soll prüfen, nicht verbinden. Ohne `output` ist das Schema hinter dem Transform offen.
 - **`.detect_fields(…)`** (optional, `transform.detectFields`) liest für „Detect fields“ im Editor die ersten Records
   einer Eingabe (höchstens `limit`, ohne Angabe 1.000) und schlägt Felder mit Typ und Beispielwerten vor
   (`Detection`); Connections kommen dabei aufgelöst.
@@ -325,14 +344,19 @@ make runnel-test RUNNEL_BIN=../runnel/bin/runnel
 
 | Zweck | Befehl |
 |---|---|
-| Tests | `make test` – dazu Transkripte des Protokolls in `testdata/protocol/` (dieselben wie im Go-SDK, als JSON verglichen) |
-| Lint (rustfmt, Clippy für Linux- und Windows-Code) | `make lint` (`rustup target add x86_64-pc-windows-msvc`) |
+| Tests | `make test` – dazu Transkripte des Protokolls in `testdata/protocol/` (als JSON verglichen) |
+| Lint (rustfmt, Clippy für Linux- und Windows-Code, Verweise der API-Doku) | `make lint` (`rustup target add x86_64-pc-windows-msvc`) |
 | Zufallstest der Protokoll-Schleife | `make fuzz FUZZ_ITERATIONS=100000` (wöchentlich in der CI) |
 | Transkripte neu schreiben, wenn sich das Protokoll bewusst ändert | `make golden`, danach den Diff in `testdata/protocol/` prüfen |
 | Benchmark (Strom eines Transforms) | `make bench` |
 | Lizenzen und Schwachstellen der Abhängigkeiten | `make deny` ([cargo-deny](https://github.com/EmbarkStudios/cargo-deny)) |
 | Tests gegen Runnel (in der CI unter Linux und Windows, Runnel aus `main`) | `make runnel-test RUNNEL_BIN=…` |
 
-Die Toolchain ist in `rust-toolchain.toml` festgelegt, Abhängigkeiten sind mit `=` gepinnt. Versionen nach SemVer
+`handshake.txt`, `action.txt`, `stream.txt` und `cancel.txt` in `testdata/protocol/` sind unveränderte Kopien aus
+Runnel (`internal/plugin/testdata/protocol/`, dort liegen die Originale); `errors.txt`, `sdk-action.txt` und
+`sdk-stream.txt` prüfen, was das SDK darüber hinaus zusagt. `make golden` darf nur diese drei ändern.
+
+Die Toolchain ist in `rust-toolchain.toml` festgelegt, die Abhängigkeiten stehen als Untergrenze in `Cargo.toml` und
+fest in `Cargo.lock` (die CI baut mit `--locked`). Versionen nach SemVer
 mit Tags (`v0.1.0`); bis `v1.0.0` kann sich die Rust-API noch ändern, das Protokoll nicht. Änderungen stehen in
 [CHANGELOG.md](CHANGELOG.md).

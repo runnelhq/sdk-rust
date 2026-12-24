@@ -255,6 +255,23 @@ fn wrong_values_end_the_stream() {
             json!("2026-11-24 10:30"),
             "is not a value of type datetime",
         ),
+        (types::DATE, json!("2026-02-29"), "is not a value of type date"),
+        (types::DATE, json!("2026-13-01"), "is not a value of type date"),
+        (
+            types::DATETIME,
+            json!("2026-11-24T24:00:00Z"),
+            "is not a value of type datetime",
+        ),
+        (
+            types::DATETIME,
+            json!("2026-11-24T10:30:00+99:99"),
+            "is not a value of type datetime",
+        ),
+        (
+            types::DATETIME,
+            json!("2026-11-24T10:30:00€€"),
+            "is not a value of type datetime",
+        ),
         (types::BINARY, json!("!!"), "the value is not Base64"),
         (types::BOOL, json!(1), "1 is not a value of type bool"),
     ] {
@@ -439,4 +456,61 @@ fn definition_mistakes_panic() {
     let mut p = Plugin::new("demo", "1");
     p.transform(t().category(runnel_plugin::category::EXECUTION));
     p.action(runnel_plugin::Action::new("demo.x", "X", "X", |_c, _: NoConfig| Ok(1)));
+}
+
+/// Records that would arrive wrong are errors: a wrong number of values, and NaN and
+/// infinite, which JSON would turn into null.
+#[test]
+fn emit_refuses_wrong_records() {
+    #[derive(Deserialize, Config, Default)]
+    #[serde(default)]
+    struct Case {
+        /// Which record to write
+        case: String,
+    }
+    let mut p = Plugin::new("demo", "1.0.0");
+    p.transform(Transform::new(
+        "demo.wrong",
+        "Wrong",
+        "Writes a record",
+        |s, c: Case| {
+            let fields = [Field::new("a", types::INT), Field::new("b", types::FLOAT)];
+            let row = match c.case.as_str() {
+                "short" => vec![Value::Int(1)],
+                "long" => vec![Value::Int(1), Value::Null, Value::Null],
+                "nan" => vec![Value::Int(1), Value::Float(f64::NAN)],
+                "infinite" => vec![Value::Int(1), Value::Float(f64::NEG_INFINITY)],
+                _ => vec![Value::Int(1), Value::Null],
+            };
+            s.emit(TO_MAIN, &fields, &[vec![Value::Int(0), Value::Float(0.5)], row])
+        },
+    ));
+    let c = Client::start(&p);
+    let nan = r#"records for "main": record 2, field "b": NaN and infinite cannot be passed on; check the calculation it comes from, e.g. a division by zero"#;
+    for (case, want) in [
+        ("short", r#"records for "main": record 2 has 1 values for 2 fields"#),
+        ("long", r#"records for "main": record 2 has 3 values for 2 fields"#),
+        ("nan", nan),
+        ("infinite", nan),
+    ] {
+        let res = c.run_transform("demo.wrong", json!({"case": case}), &[]).unwrap();
+        assert_eq!(res.error.as_deref(), Some(want));
+        assert!(res.records(TO_MAIN).is_empty(), "{case}: nothing is written");
+    }
+    let res = c.run_transform("demo.wrong", json!({}), &[]).unwrap();
+    assert_eq!((res.error.clone(), res.records(TO_MAIN).len()), (None, 2));
+}
+
+#[test]
+fn real_dates_are_accepted() {
+    for (t, v) in [
+        (types::DATE, "2024-02-29"),
+        (types::DATE, "2000-02-29"),
+        (types::DATE, "0001-01-01"),
+        (types::DATETIME, "2026-12-31T23:59:59.999999999Z"),
+        (types::DATETIME, "2026-11-24 10:30:00-11:30"),
+    ] {
+        assert!(Value::from_json(json!(v), t).is_ok(), "{v}");
+    }
+    assert!(Value::from_json(json!("1900-02-29"), types::DATE).is_err());
 }

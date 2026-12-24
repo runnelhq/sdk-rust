@@ -155,7 +155,7 @@ impl Serialize for Value {
             Value::Bool(b) => s.serialize_bool(*b),
             Value::Int(n) => s.serialize_i64(*n),
             Value::Float(f) if f.is_finite() => s.serialize_f64(*f),
-            Value::Float(_) => s.serialize_unit(), // JSON has no NaN or infinity
+            Value::Float(_) => s.serialize_unit(), // JSON has no NaN or infinity; Stream::emit refuses them
             Value::Decimal(t) | Value::String(t) | Value::Date(t) | Value::Datetime(t) => s.serialize_str(t),
             Value::Binary(b) => s.serialize_str(&base64_encode(b)),
             Value::Json(j) => j.serialize(s),
@@ -187,54 +187,59 @@ impl<T: Into<Value>> From<Option<T>> for Value {
     }
 }
 
-/// `2026-11-24`
+/// A day of the calendar, e.g. `2026-11-24`.
 pub(crate) fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && [0, 1, 2, 3, 5, 6, 8, 9].iter().all(|&i| b[i].is_ascii_digit())
-        && (1..=12).contains(&s[5..7].parse::<u8>().unwrap_or(0))
-        && (1..=31).contains(&s[8..10].parse::<u8>().unwrap_or(0))
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (number(&b[..4]), number(&b[5..7]), number(&b[8..])) else {
+        return false;
+    };
+    let days = match month {
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        1..=12 => 31,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
 }
 
 /// RFC 3339 with offset, e.g. `2026-11-24T10:30:00+01:00` or `…00.123Z`.
 pub(crate) fn is_datetime(s: &str) -> bool {
-    if s.len() < 20 || !s.is_char_boundary(10) || !is_date(&s[..10]) {
-        return false;
-    }
     let b = s.as_bytes();
-    let digits = |r: std::ops::Range<usize>| r.into_iter().all(|i| b.get(i).is_some_and(u8::is_ascii_digit));
-    if !matches!(b[10], b'T' | b't' | b' ')
-        || !digits(11..13)
-        || b[13] != b':'
-        || !digits(14..16)
-        || b[16] != b':'
-        || !digits(17..19)
-    {
+    if b.len() < 20 || !s.get(..10).is_some_and(is_date) || !matches!(b[10], b'T' | b't' | b' ') {
         return false;
     }
-    let mut i = 19;
-    if b.get(i) == Some(&b'.') {
-        i += 1;
-        let start = i;
-        while b.get(i).is_some_and(u8::is_ascii_digit) {
-            i += 1;
-        }
-        if i == start {
+    if !is_time(&b[11..16]) || b[16] != b':' || number(&b[17..19]).is_none_or(|sec| sec > 59) {
+        return false;
+    }
+    let mut rest = &b[19..];
+    if let [b'.', fraction @ ..] = rest {
+        let digits = fraction.iter().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
             return false;
         }
+        rest = &fraction[digits..];
     }
-    match &s[i..] {
-        "Z" | "z" => true,
-        off => {
-            off.len() == 6
-                && matches!(&off[..1], "+" | "-")
-                && off.as_bytes()[3] == b':'
-                && digits(i + 1..i + 3)
-                && digits(i + 4..i + 6)
-        }
+    match rest {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', offset @ ..] => is_time(offset),
+        _ => false,
     }
+}
+
+/// Hours and minutes, e.g. `10:30`.
+fn is_time(b: &[u8]) -> bool {
+    b.len() == 5 && b[2] == b':' && number(&b[..2]).is_some_and(|h| h < 24) && number(&b[3..]).is_some_and(|m| m < 60)
+}
+
+/// The number that digits stand for; None if there is anything else.
+fn number(digits: &[u8]) -> Option<u32> {
+    digits
+        .iter()
+        .try_fold(0, |n, c| c.is_ascii_digit().then(|| n * 10 + u32::from(c - b'0')))
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
